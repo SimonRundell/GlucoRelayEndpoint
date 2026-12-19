@@ -7,6 +7,8 @@ dist-ssr/
 api/.config.json
 api/vendor/
 
+data/
+
 # Editor
 .vscode/*
 !.vscode/extensions.json
