@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <!-- Same mark as the GlucoRelay Android app's launcher icon: background
+       #1F5FBF from ic_launcher_background.xml, droplet path from
+       ic_launcher_foreground.xml - see E:\GlucoRelay\app\src\main\res\drawable. -->
+  <rect width="108" height="108" rx="20" fill="#1F5FBF" />
+  <path
+    fill="#FFFFFF"
+    d="M54,24 C54,24 34,52 34,68 C34,79.05 42.95,88 54,88 C65.05,88 74,79.05 74,68 C74,52 54,24 54,24 Z"
+  />
+</svg>

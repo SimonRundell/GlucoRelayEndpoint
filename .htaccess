@@ -1,0 +1,22 @@
+RewriteEngine On
+
+# Apache/mod_php doesn't pass the Authorization header through to PHP by default,
+# which silently breaks every Bearer-token endpoint (JWT login and the device API
+# key alike). This is the standard portable fix - needed on Laragon locally and
+# will also be needed on DreamHost.
+RewriteCond %{HTTP:Authorization} ^(.*)
+RewriteRule .* - [e=HTTP_AUTHORIZATION:%1]
+
+# Never expose the backend config (DB creds, JWT secret) to the browser.
+<FilesMatch "^\.config(\.example)?\.json$">
+    Require all denied
+</FilesMatch>
+
+# Let real files/directories (including /api/*) resolve normally.
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# Everything else falls back to index.html so React Router can handle
+# client-side routes (e.g. a hard refresh).
+RewriteRule ^ index.html [L]
