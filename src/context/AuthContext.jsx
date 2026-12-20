@@ -35,7 +35,7 @@ export function AuthProvider({ children }) {
     if (!token) return null
     const claims = decodeJwtPayload(token)
     if (claims && claims.exp * 1000 > Date.now()) {
-      return { id: claims.sub, email: claims.email, displayName: claims.display_name }
+      return { id: claims.sub, email: claims.email, displayName: claims.display_name, role: claims.role }
     }
     localStorage.removeItem(TOKEN_KEY)
     return null
@@ -45,7 +45,7 @@ export function AuthProvider({ children }) {
   const applyToken = useCallback((token) => {
     localStorage.setItem(TOKEN_KEY, token)
     const claims = decodeJwtPayload(token)
-    setUser({ id: claims.sub, email: claims.email, displayName: claims.display_name })
+    setUser({ id: claims.sub, email: claims.email, displayName: claims.display_name, role: claims.role })
   }, [])
 
   /**

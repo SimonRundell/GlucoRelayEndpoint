@@ -19,6 +19,14 @@ export default function AppLayout() {
           <Link to="/devices" className="nav-link">
             Devices
           </Link>
+          <Link to="/about" className="nav-link">
+            About
+          </Link>
+          {user?.role === 'admin' && (
+            <Link to="/admin/users" className="nav-link">
+              Admin
+            </Link>
+          )}
           <Link to="/account" className="nav-link">
             {user?.displayName}
           </Link>

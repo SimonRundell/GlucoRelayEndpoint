@@ -5,10 +5,13 @@ posted by the GlucoRelay Android app, stores them per-device/per-user, and shows
 them on a small React dashboard you log into.
 
 - **PHP + MySQL (MariaDB locally)** REST API
-- **Vite + React (JavaScript)** dashboard — login, self-service account
-  management, a devices/API-key manager, and a readings table + trend chart
-- Built multi-user-ready from the start (every reading is tied to a device, every
-  device to a user) even though V1 only has one seeded account
+- **Vite + React (JavaScript)** dashboard — public registration with email
+  verification, forgotten-password reset, self-service account management, an
+  admin user-management page, a devices/API-key manager, and a readings table
+  + trend chart
+- Multi-user from the start (every reading is tied to a device, every device
+  to a user) — see "Accounts" below for registration, verification, reset, and
+  the admin role
 
 ## How the different kinds of auth fit together
 
@@ -27,6 +30,11 @@ read-only via MCP (`api/mcp.php`, see below). It can never read another
 device's data, and it can never write anything via MCP. Everything else
 (account management, device management, the dashboard's own readings view)
 always requires your JWT.
+
+A JWT also carries a **role** claim (`admin` or `user`), but it's informational
+only client-side (it just drives whether the Admin nav link shows up) - every
+admin endpoint re-checks the role against the database on each request, so a
+token issued before a demotion can't keep using admin endpoints until it expires.
 
 ## Project status
 
@@ -47,9 +55,17 @@ always requires your JWT.
       reliable trend-arrow source, trend is computed server-side on every write
       from the rate of change vs. the device's previous reading
 - [x] Read-only MCP endpoint (`api/mcp.php`) — see "MCP endpoint" below
+- [x] Public registration with email verification (`api/auth/register.php`,
+      `verify-email.php`) — an account can't log in until its link is clicked
+- [x] Self-service password reset (`forgot-password.php`, `reset-password.php`)
+      and an admin-triggered equivalent, both via emailed single-use tokens
+      (`gr_user_tokens` - hashed, expiring, see "Accounts" below)
+- [x] Admin role (`gr_users.role`) + user-management page: list accounts,
+      promote/demote, trigger a password reset email - see "Accounts" below
+- [x] SMTP email (PHPMailer, `api/mailer.php`), configured from
+      `api/.config.json`'s `smtp` key
 - [x] Verified end-to-end against the real GlucoRelay Android app over
       `adb reverse` — see "Local verification" below for exactly how
-- [ ] Public signup — deliberately not built yet (see "Accounts" below)
 - [ ] Deployed anywhere — this has only run locally against Laragon so far
 
 ## Requirements
@@ -58,8 +74,9 @@ always requires your JWT.
   root pointed at this folder — see [CLAUDE.md](CLAUDE.md) if that ever needs
   redoing on a different machine
 - Node.js + npm for the Vite/React frontend
-- Composer, for the one PHP dependency (`firebase/php-jwt`) — see
-  [CLAUDE.md](CLAUDE.md) for the invocation path, since it isn't on PATH here
+- Composer, for the two PHP dependencies (`firebase/php-jwt`, `phpmailer/phpmailer`)
+  — see [CLAUDE.md](CLAUDE.md) for the invocation path, since it isn't on PATH here
+- An SMTP account to send verification/reset emails from (see "Accounts" below)
 
 ## Getting set up from scratch
 
@@ -69,9 +86,13 @@ always requires your JWT.
    -- then: mariadb ... glucorelay < db/schema.sql
    ```
 2. **Backend config**: copy `api/.config.example.json` to `api/.config.json`
-   and fill in your DB credentials and a long random `jwt_secret`
-   (`php -r "echo bin2hex(random_bytes(32));"` is a good way to generate one).
-3. **PHP dependency**: `composer install` inside `api/` (installs `firebase/php-jwt`).
+   and fill in your DB credentials, a long random `jwt_secret`
+   (`php -r "echo bin2hex(random_bytes(32));"` is a good way to generate one),
+   your `smtp` credentials (see the DreamHost settings in "Accounts" below),
+   and `app_base_url` (the dashboard's own URL - used to build the links inside
+   verification/reset emails, e.g. `http://localhost:5173` locally).
+3. **PHP dependencies**: `composer install` inside `api/` (installs
+   `firebase/php-jwt` and `phpmailer/phpmailer`).
 4. **Apache**: make sure `.htaccess` is actually being read (`AllowOverride All`
    on the document root — see the "Authorization header" gotcha below; without
    this, every Bearer-token request fails with 401 regardless of credentials).
@@ -84,13 +105,23 @@ always requires your JWT.
    API key into the GlucoRelay Android app's Settings screen along with the
    Endpoint URL (`http://<this-server>/api/glucose-readings.php`).
 
+**Upgrading an existing database** (one created before multi-user support
+existed): run `php db/migrate-multiuser.php` once. It adds `gr_users.role`,
+`gr_users.email_verified_at`, and the `gr_user_tokens` table via
+`information_schema` checks (portable across MySQL/MariaDB, unlike
+`ADD COLUMN IF NOT EXISTS`), marks existing accounts as already verified so
+nobody already using the install gets locked out, and promotes the
+earliest-created user to admin if no admin exists yet. Safe to re-run.
+
 ## Accounts
 
-There's no public signup page on purpose — this is a personal health app and the
-schema is already multi-user-ready (`gr_users` → `gr_devices` → `gr_readings`),
-so adding registration later is a new page, not a redesign. The very first
-account is created with `db/seed.php` (see above); after that, sign in and use
-the **Account** page to:
+Public registration is open (`api/auth/register.php`) - the schema was always
+multi-user-ready (`gr_users` → `gr_devices` → `gr_readings`), so this is a page,
+not a redesign. New accounts are unverified until their emailed link is
+clicked, and `login.php` rejects sign-in until then. The very first account on
+a fresh install is still created with `db/seed.php`, same as before.
+
+Once signed in, use the **Account** page to:
 
 - Change your display name and/or email (`api/auth/update-profile.php`) — the
   dashboard re-issues a fresh JWT immediately so the header updates without a
@@ -100,9 +131,52 @@ the **Account** page to:
   `password_hash` (bcrypt via PHP's `PASSWORD_DEFAULT`), never compared or
   stored in plain text.
 
-There's still no self-service password-*reset* flow (no "forgotten password"
-email) — if you ever lock yourself out, update `password_hash` directly in the
-database (`php -r "echo password_hash('newpass', PASSWORD_DEFAULT);"`) or re-run
+**Forgotten your password?** The **Forgot password** link on the login page
+(`api/auth/forgot-password.php`) emails a reset link regardless of whether the
+address exists - the response is identical either way, so this endpoint can't
+be used to enumerate registered accounts. The link
+(`api/auth/reset-password.php`) is a single-use token that expires in 1 hour.
+
+**Email verification and password reset both run on the same mechanism**
+(`api/tokens.php`, `gr_user_tokens`): a random 32-byte token is emailed, only
+its SHA-256 hash is stored, and it's marked used on first successful consume -
+a leaked database row alone can't be replayed to verify an email or take over
+a password.
+
+**SMTP**: configured from `api/.config.json`'s `smtp` key (DreamHost example):
+
+```json
+"smtp": {
+    "host": "smtp.dreamhost.com",
+    "port": 587,
+    "username": "your-email@yourdomain.com",
+    "password": "your-email-account-password",
+    "from_email": "your-email@yourdomain.com",
+    "from_name": "GlucoRelay"
+}
+```
+
+Uses STARTTLS on port 587 with standard SMTP AUTH (DreamHost's "Normal
+Password" authentication, not OAuth) - see `api/mailer.php`.
+
+### Admin
+
+The first account on an install (or whichever one `db/migrate-multiuser.php`
+promoted) has `role = 'admin'` and sees an **Admin** nav link to
+`/admin/users` (`api/admin/users/list.php`, `set-role.php`,
+`send-password-reset.php`), where they can:
+
+- See every account: email, name, role, verified status, created date.
+- Promote/demote the `admin`/`user` role. Demoting the *only* remaining admin
+  is rejected server-side (`set-role.php`) - the system can never end up with
+  zero admins by accident.
+- Trigger a password reset email for any user, without needing their current
+  password - reuses the exact same token/email mechanism as the self-service
+  "forgot password" flow above.
+
+If you ever lock yourself out with no other admin to help and no working SMTP,
+update `password_hash` directly in the database
+(`php -r "echo password_hash('newpass', PASSWORD_DEFAULT);"`) or re-run
 `db/seed.php` against a cleared table.
 
 ## MCP endpoint
@@ -193,6 +267,14 @@ dashboard's default API base URL is the relative `/api` (see
    `500 Internal Server Error` - exactly what the first deploy attempt hit.
 4. **Confirm the PHP version is 8.0+** (`firebase/php-jwt` requires it) - check
    the host's panel if anything JWT-related fatals with no useful error body.
+5. **Fill in `smtp` and `app_base_url`** in the live `.config.json` (see
+   "Accounts" above) - without real SMTP credentials, registration still
+   creates the account but the verification email fails to send (a clear
+   500, not a silent failure), and password reset emails never arrive.
+6. **If upgrading an existing live database**, run
+   `php db/migrate-multiuser.php` on the host once (see "Getting set up from
+   scratch" above) before relying on login/registration - it adds the
+   columns and table this version needs and is safe to re-run.
 
 If the dashboard and the API ever need to live on different domains, set
 `VITE_API_BASE_URL` at build time (see `.env.development` for the local
@@ -218,36 +300,58 @@ curl:
    current password rejected, correct change accepted, login with the new
    password succeeds, login with the old password is rejected) and the profile
    update live in the browser (header name updates immediately on save).
+6. Verified the full multi-user flow against real SMTP: registered a real
+   account through the dashboard UI, confirmed login is rejected until
+   verified, sent and received a real verification email, confirmed an
+   admin-triggered password reset email actually lands in the inbox, and
+   confirmed the last-remaining-admin demotion guard rejects the request
+   server-side.
 
 ## Project structure
 
 ```
 api/
-├── .config.json               DB creds + JWT secret (gitignored)
+├── .config.json               DB creds, JWT secret, SMTP creds, app_base_url (gitignored)
 ├── cors.php                    Shared CORS handler, included first by every endpoint
 ├── db.php                      PDO connection + config loader + Authorization header helper
-├── jwt.php                      Issue/verify JWT
+├── jwt.php                      Issue/verify JWT, gr_require_admin() (re-checks role against the DB)
 ├── trend.php                    Server-side trend classification, shared by the write endpoint + backfill script
+├── stats.php                    Shared summary-stats calculation, used by mcp.php and readings/stats.php
+├── tokens.php                   Create/consume single-use email-verification & password-reset tokens
+├── mailer.php                   PHPMailer wrapper (gr_send_email), configured from .config.json's smtp key
 ├── glucose-readings.php        Write endpoint - device API key auth (GlucoRelay posts here)
 ├── mcp.php                      Read-only MCP endpoint - same device API key, see "MCP endpoint" above
 ├── auth/
-│   ├── login.php                 Dashboard login - issues a JWT
+│   ├── login.php                 Dashboard login - issues a JWT, rejects unverified accounts
+│   ├── register.php              Public signup - creates an unverified account, emails a verify link
+│   ├── verify-email.php          Consumes a verify_email token
+│   ├── forgot-password.php       Public - always generic response, emails a reset link if the account exists
+│   ├── reset-password.php        Consumes a reset_password token, sets a new password
 │   ├── update-profile.php        Change name/email - JWT-protected, re-issues JWT
 │   └── change-password.php       Change password - JWT-protected, verifies current password
+├── admin/users/
+│   ├── list.php                   List every account - admin-only
+│   ├── set-role.php               Promote/demote admin/user - refuses to demote the last admin
+│   └── send-password-reset.php    Admin-triggered reset email for any user
 ├── devices/                     Create/list/delete devices (JWT-protected)
-└── readings/list.php            Read endpoint for the dashboard (JWT-protected)
+└── readings/
+    ├── list.php                  Read endpoint for the dashboard (JWT-protected)
+    └── stats.php                 Summary stats across all of the user's devices (JWT-protected)
 db/
 ├── schema.sql
 ├── seed.php                     One-off: creates the initial user account
 ├── seed-dummy-readings.php      One-off: generates ~24h of synthetic readings for local dev
-└── backfill-trend.php           One-off: computes trend for existing readings that don't have one
+├── backfill-trend.php           One-off: computes trend for existing readings that don't have one
+└── migrate-multiuser.php        One-off: upgrades a pre-multi-user database (see "Getting set up" above)
 public/
-└── favicon.svg                  Shared branding with the GlucoRelay Android app's launcher icon
+├── favicon.svg                  Shared branding with the GlucoRelay Android app's launcher icon
+└── CC_BY_NC_SA.png               Licence badge, shown on the About page
 src/
 ├── api/client.js                Axios instance, attaches the JWT, clears it on 401
-├── context/AuthContext.jsx      Login state, backed by localStorage
-├── components/                  Shared UI: layout, table, chart, eye-toggle, route guard
-└── pages/                        Login, Dashboard, Devices, Account
+├── context/AuthContext.jsx      Login state (incl. role claim), backed by localStorage
+├── components/                  Shared UI: layout, table, chart, eye-toggle, route guards (protected + admin)
+└── pages/                        Login, Register, VerifyEmail, ForgotPassword, ResetPassword, Dashboard,
+                                   Devices, Account, About, AdminUsers
 ```
 
 ## Security notes
@@ -277,6 +381,17 @@ src/
 - CORS (`api/cors.php`) only reflects `localhost`/`127.0.0.1` origins. Same-origin
   production requests don't need this at all; if the dashboard and API ever end
   up on different domains in production, this will need the real domain added.
+- Verification/reset tokens (`gr_user_tokens`) are random 32-byte values, only
+  ever stored as a SHA-256 hash, single-use (marked `used_at` on consume), and
+  expire (24h for email verification, 1h for password reset) - a database leak
+  alone can't be replayed to verify an email or take over a password.
+- `forgot-password.php` always returns the same generic response whether or
+  not the email exists, so it can't be used to enumerate registered accounts.
+- Admin status is re-checked against the database on every admin-gated
+  endpoint (`gr_require_admin()`), not trusted from the JWT's `role` claim -
+  a token issued before a demotion can't keep acting as admin until it expires.
+- Demoting the only remaining admin is rejected server-side
+  (`admin/users/set-role.php`) - the system can't be left with zero admins.
 
 ## Licence
 

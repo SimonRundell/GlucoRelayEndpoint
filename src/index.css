@@ -367,6 +367,22 @@ input {
   flex-wrap: wrap;
 }
 
+.cc-badge {
+  display: block;
+  margin-top: var(--space-4);
+}
+
+.bmc-link {
+  display: inline-block;
+  margin-top: var(--space-2);
+}
+
+.bmc-logo {
+  display: block;
+  height: 48px;
+  width: auto;
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));

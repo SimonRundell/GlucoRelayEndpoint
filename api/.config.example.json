@@ -5,5 +5,14 @@
         "user": "developer",
         "pass": "CHANGE_ME"
     },
-    "jwt_secret": "CHANGE_ME_TO_A_LONG_RANDOM_STRING"
+    "jwt_secret": "CHANGE_ME_TO_A_LONG_RANDOM_STRING",
+    "smtp": {
+        "host": "smtp.dreamhost.com",
+        "port": 587,
+        "username": "CHANGE_ME_TO_YOUR_EMAIL_ADDRESS",
+        "password": "CHANGE_ME",
+        "from_email": "CHANGE_ME_TO_YOUR_EMAIL_ADDRESS",
+        "from_name": "GlucoRelay"
+    },
+    "app_base_url": "http://localhost:5173"
 }

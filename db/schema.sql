@@ -9,9 +9,30 @@ CREATE TABLE IF NOT EXISTS gr_users (
     email VARCHAR(255) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     display_name VARCHAR(100) NOT NULL,
+    role ENUM('admin', 'user') NOT NULL DEFAULT 'user',
+    -- NULL until the registration email's link is clicked; public self-registration
+    -- can't log in until this is set (see api/auth/register.php, verify-email.php).
+    email_verified_at DATETIME DEFAULT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uq_gr_users_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Short-lived single-use tokens for email verification and password resets.
+-- The raw token is only ever in the emailed link - token_hash (SHA-256 of it) is
+-- what's stored, so a DB leak alone can't be used to complete either flow.
+CREATE TABLE IF NOT EXISTS gr_user_tokens (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id INT UNSIGNED NOT NULL,
+    purpose ENUM('verify_email', 'reset_password') NOT NULL,
+    token_hash CHAR(64) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    used_at DATETIME DEFAULT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_gr_user_tokens_hash (token_hash),
+    KEY idx_gr_user_tokens_user_purpose (user_id, purpose),
+    CONSTRAINT fk_gr_user_tokens_user_id FOREIGN KEY (user_id) REFERENCES gr_users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- One row per GlucoRelay Android install. api_key is the Bearer token the app sends;

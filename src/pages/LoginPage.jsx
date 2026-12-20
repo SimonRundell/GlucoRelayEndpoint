@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import EyeToggleButton from '../components/EyeToggleButton'
 
@@ -21,8 +21,8 @@ export default function LoginPage() {
     try {
       await login(email, password)
       navigate('/')
-    } catch {
-      setError('Incorrect email or password.')
+    } catch (err) {
+      setError(err.response?.data?.error ?? 'Incorrect email or password.')
     } finally {
       setIsSubmitting(false)
     }
@@ -69,6 +69,12 @@ export default function LoginPage() {
           <button type="submit" className="btn btn--primary" disabled={isSubmitting}>
             {isSubmitting ? 'Signing in…' : 'Sign in'}
           </button>
+          <Link to="/forgot-password" className="muted-text">
+            Forgot password?
+          </Link>
+          <Link to="/register" className="muted-text">
+            Create an account
+          </Link>
         </form>
       </div>
     </div>
