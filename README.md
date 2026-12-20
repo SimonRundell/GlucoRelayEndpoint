@@ -10,17 +10,23 @@ them on a small React dashboard you log into.
 - Built multi-user-ready from the start (every reading is tied to a device, every
   device to a user) even though V1 only has one seeded account
 
-## How the two kinds of auth fit together
+## How the different kinds of auth fit together
 
-This API has **two separate authentication schemes** for two separate clients:
+This API has **two separate authentication schemes** across three clients (the
+MCP client reuses the device API key rather than needing a third scheme):
 
 | Client | Scheme | Why |
 |---|---|---|
 | GlucoRelay Android app | Per-device Bearer **API key** (`api/glucose-readings.php`) | Long-lived, generated once per install from the Devices page, easy to revoke per-device without affecting your own login |
 | This dashboard (you) | **JWT** (`api/auth/login.php`, 30-day expiry) | Normal username/password session for a human |
+| An MCP client/agent | The same per-device **API key**, read-only (`api/mcp.php`) | Reuses the device's own key rather than minting a third credential type — see "MCP endpoint" below |
 
-A device's API key is *not* a JWT and can't read any data — it can only POST
-readings. Reading data back out always requires your JWT.
+A device's API key can't do anything a JWT can — it can only POST readings
+(`api/glucose-readings.php`) and read back that one device's own readings
+read-only via MCP (`api/mcp.php`, see below). It can never read another
+device's data, and it can never write anything via MCP. Everything else
+(account management, device management, the dashboard's own readings view)
+always requires your JWT.
 
 ## Project status
 
@@ -37,6 +43,10 @@ readings. Reading data back out always requires your JWT.
       readings table as the always-available non-chart view
 - [x] Shared branding with the GlucoRelay Android app: the dashboard favicon and
       header logo reuse its launcher icon (`public/favicon.svg`)
+- [x] Trend classification (`api/trend.php`): since GlucoRelay/CamAPS FX has no
+      reliable trend-arrow source, trend is computed server-side on every write
+      from the rate of change vs. the device's previous reading
+- [x] Read-only MCP endpoint (`api/mcp.php`) — see "MCP endpoint" below
 - [x] Verified end-to-end against the real GlucoRelay Android app over
       `adb reverse` — see "Local verification" below for exactly how
 - [ ] Public signup — deliberately not built yet (see "Accounts" below)
@@ -95,6 +105,41 @@ email) — if you ever lock yourself out, update `password_hash` directly in the
 database (`php -r "echo password_hash('newpass', PASSWORD_DEFAULT);"`) or re-run
 `db/seed.php` against a cleared table.
 
+## MCP endpoint
+
+`api/mcp.php` is a read-only [Model Context Protocol](https://modelcontextprotocol.io)
+server, so an MCP-aware agent (Claude Code, Claude Desktop, etc.) can query your
+own glucose data directly instead of you copy-pasting numbers into a chat.
+
+- **Transport**: MCP's Streamable HTTP — JSON-RPC 2.0 POSTed to this one URL,
+  with a synchronous JSON response per request. No SSE/streaming, since every
+  tool call here is a fast DB read, not a long-running operation.
+- **Auth**: the same per-device Bearer API key the GlucoRelay Android app
+  already uses — no separate credential to generate or revoke. It's scoped
+  exactly the way the write endpoint is scoped: a key only ever sees the one
+  device it belongs to, and there is no write capability anywhere in this
+  file — every tool runs a `SELECT`, full stop.
+- **Tools**:
+  | Tool | Arguments | Returns |
+  |---|---|---|
+  | `list_readings` | `limit` (default 100, max 1000), `since` (ISO-8601 UTC, default 24h ago) | Matching readings, most recent first |
+  | `latest_reading` | none | The single most recent reading |
+  | `reading_stats` | `hours` (default 24), `range_low`/`range_high` (default 4.0/10.0) | Count, average, min, max, time-in-range % |
+
+**Connecting a client**: point it at `http://localhost/api/mcp.php` locally (or
+`https://glucose.simonrundell.com/api/mcp.php` once deployed) with header
+`Authorization: Bearer <device API key>` — the same key already sitting in
+GlucoRelay's Settings screen. For example, with the Claude Code CLI:
+
+```
+claude mcp add --transport http glucorelay http://localhost/api/mcp.php \
+  --header "Authorization: Bearer <device API key>"
+```
+
+Like every other Bearer-token endpoint here, this is subject to the
+Authorization-header gotcha below — if every call 401s with "Missing
+Authorization header" despite a correct key, check `.htaccess` first.
+
 ## A gotcha worth knowing about: the Authorization header
 
 Apache/mod_php does **not** pass the `Authorization` header through to PHP by
@@ -114,6 +159,45 @@ If you ever see "Missing Authorization header" errors with a token/key you're
 sure is correct, check that `.htaccess` is actually enabled
 (`AllowOverride All`) before suspecting the JWT/API-key logic itself — this bit
 us once already during local verification.
+
+## Deploying to a live host
+
+The frontend and backend deploy separately, but both need to land on the same
+document root on the live host (e.g. `glucose.simonrundell.com`), because the
+dashboard's default API base URL is the relative `/api` (see
+`src/api/client.js`) — it assumes same-origin hosting:
+
+1. **Build the frontend**: `npm run build` produces `dist/`. Upload *the
+   contents of* `dist/` (not the folder itself) to the document root.
+   - **`.htaccess` lives in `public/.htaccess`, not the project root** -
+     Vite only copies files from `public/` into `dist/` during build. A root-level
+     `.htaccess` works fine locally (Laragon serves the whole project folder
+     directly, no build step involved) but silently never reaches a real deploy,
+     which is exactly what happened the first time: hard refreshes 404'd and
+     every JWT-protected endpoint 401'd, because the SPA-fallback and
+     Authorization-header rewrite rules were both simply absent on the live
+     server.
+2. **Upload the backend**: copy `api/` and `db/` to the same document root.
+   `api/.config.json` and `api/vendor/` are both gitignored (secrets and a
+   dependency folder respectively), so a git-based deploy won't bring them
+   along - create `.config.json` from `.config.example.json` directly on the
+   host, and run `composer install` there (or upload `vendor/` wholesale if the
+   host doesn't give you Composer).
+3. **Set the live DB host correctly.** The local `.config.json` uses
+   `"host": "127.0.0.1"`, which is correct for Laragon (PHP and MySQL on the
+   same machine) but almost certainly wrong on shared hosting - DreamHost, for
+   example, gives you a separate MySQL hostname (shown in its panel when you
+   create the database) rather than running MySQL on the web server itself. A
+   wrong host here throws an uncaught `PDOException` on literally every
+   request that touches the database, which surfaces as a bare, bodyless
+   `500 Internal Server Error` - exactly what the first deploy attempt hit.
+4. **Confirm the PHP version is 8.0+** (`firebase/php-jwt` requires it) - check
+   the host's panel if anything JWT-related fatals with no useful error body.
+
+If the dashboard and the API ever need to live on different domains, set
+`VITE_API_BASE_URL` at build time (see `.env.development` for the local
+equivalent) and add the dashboard's real domain to the CORS origin check in
+`api/cors.php`, which currently only reflects `localhost`/`127.0.0.1`.
 
 ## Local verification (what "done" looked like)
 
@@ -143,7 +227,9 @@ api/
 ├── cors.php                    Shared CORS handler, included first by every endpoint
 ├── db.php                      PDO connection + config loader + Authorization header helper
 ├── jwt.php                      Issue/verify JWT
+├── trend.php                    Server-side trend classification, shared by the write endpoint + backfill script
 ├── glucose-readings.php        Write endpoint - device API key auth (GlucoRelay posts here)
+├── mcp.php                      Read-only MCP endpoint - same device API key, see "MCP endpoint" above
 ├── auth/
 │   ├── login.php                 Dashboard login - issues a JWT
 │   ├── update-profile.php        Change name/email - JWT-protected, re-issues JWT
@@ -152,7 +238,9 @@ api/
 └── readings/list.php            Read endpoint for the dashboard (JWT-protected)
 db/
 ├── schema.sql
-└── seed.php                     One-off: creates the initial user account
+├── seed.php                     One-off: creates the initial user account
+├── seed-dummy-readings.php      One-off: generates ~24h of synthetic readings for local dev
+└── backfill-trend.php           One-off: computes trend for existing readings that don't have one
 public/
 └── favicon.svg                  Shared branding with the GlucoRelay Android app's launcher icon
 src/
@@ -164,9 +252,12 @@ src/
 
 ## Security notes
 
-- The device-write endpoint and the user-read/JWT endpoints are fully separate
-  code paths with separate credentials - a leaked device API key can only post
-  fake readings for that one device, never read anyone's data.
+- The device-write endpoint, the read-only MCP endpoint, and the user-read/JWT
+  endpoints are fully separate code paths. A leaked device API key can post
+  fake readings for that one device and read that one device's own readings
+  back via MCP - it can never read or write anything belonging to another
+  device, and it can never write anything via MCP (every tool there runs a
+  `SELECT` only).
 - Device ownership is always re-checked server-side (`WHERE ... AND user_id =
   :user_id`) before any update/delete - a device id alone is never trusted.
 - Password changes require the current password (verified server-side) before

@@ -34,6 +34,13 @@ Full details: [README.md](README.md). Database/table design: [db/schema.sql](db/
   via `.htaccess` rewrite + a `getallheaders()` fallback in `api/db.php`. If
   Bearer-token auth ever mysteriously 401s with a correct token, check
   `.htaccess`/`AllowOverride` before suspecting the JWT/API-key logic.
+- `.htaccess` lives in `public/.htaccess`, **not the project root** - Vite only
+  copies `public/` into `dist/` on build. A root-level copy works locally
+  (Laragon serves the project folder directly) but silently vanishes on a real
+  deploy. Learned this the hard way on the first live DreamHost deploy - see
+  README's "Deploying to a live host" for the other two gotchas hit at the same
+  time (missing `api/.config.json`/`api/vendor/` since both are gitignored, and
+  the DB host needing to be DreamHost's actual MySQL hostname, not `127.0.0.1`).
 
 ## Status
 

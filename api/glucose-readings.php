@@ -6,6 +6,7 @@
  */
 require_once __DIR__ . '/cors.php';
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/trend.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -37,7 +38,6 @@ $deviceUuid = trim($body['device_id'] ?? '');
 $capturedAtRaw = $body['captured_at'] ?? '';
 $value = $body['value'] ?? null;
 $unit = trim($body['unit'] ?? '');
-$trend = $body['trend'] ?? null;
 $source = trim($body['source'] ?? 'notification_listener');
 $clientReadingId = trim($body['client_reading_id'] ?? '');
 
@@ -56,6 +56,18 @@ try {
 }
 
 $db = gr_db();
+
+$previousStmt = $db->prepare(
+    'SELECT value, unit, captured_at FROM gr_readings
+     WHERE device_id = :device_id AND captured_at < :captured_at
+     ORDER BY captured_at DESC LIMIT 1',
+);
+$previousStmt->execute([
+    'device_id' => $device['id'],
+    'captured_at' => $capturedAt->format('Y-m-d H:i:s'),
+]);
+$previous = $previousStmt->fetch() ?: null;
+$trend = gr_calculate_trend($previous, (float) $value, $unit, $capturedAt);
 
 $stmt = $db->prepare(
     'INSERT INTO gr_readings (device_id, captured_at, value, unit, trend, source, client_reading_id)
