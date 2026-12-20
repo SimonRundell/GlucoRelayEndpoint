@@ -13,9 +13,11 @@ import DevicesPage from './pages/DevicesPage'
 import AccountPage from './pages/AccountPage'
 import AboutPage from './pages/AboutPage'
 import AdminUsersPage from './pages/AdminUsersPage'
+import CMFloatAd from './CMFloatAd_SPR'
 
 export default function App() {
   return (
+    <>
     <BrowserRouter>
       <AuthProvider>
         <Routes>
@@ -47,5 +49,7 @@ export default function App() {
         </Routes>
       </AuthProvider>
     </BrowserRouter>
+    <CMFloatAd />
+    </>
   )
 }
