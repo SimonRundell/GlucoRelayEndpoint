@@ -64,6 +64,9 @@ token issued before a demotion can't keep using admin endpoints until it expires
       promote/demote, trigger a password reset email - see "Accounts" below
 - [x] SMTP email (PHPMailer, `api/mailer.php`), configured from
       `api/.config.json`'s `smtp` key
+- [x] Marketing/landing content on the login page: headline, feature list, and
+      a live demo chart + stats panel built from bundled sample data - see
+      "Login page" below
 - [x] Verified end-to-end against the real GlucoRelay Android app over
       `adb reverse` — see "Local verification" below for exactly how
 - [ ] Deployed anywhere — this has only run locally against Laragon so far
@@ -178,6 +181,29 @@ If you ever lock yourself out with no other admin to help and no working SMTP,
 update `password_hash` directly in the database
 (`php -r "echo password_hash('newpass', PASSWORD_DEFAULT);"`) or re-run
 `db/seed.php` against a cleared table.
+
+## Login page
+
+Since registration is public, `/login` doubles as the product's landing page -
+a signed-out visitor sees what GlucoRelay does, not just a bare form.
+
+- **Marketing copy**: headline, subhead, and a four-item feature list, plus a
+  **Create a free account** button straight to `/register`.
+- **Live demo panel** (`src/components/ProductPreview.jsx`): renders the real
+  `GlucoseChart` and `StatsSummary` components - the same ones the actual
+  dashboard uses - against a small bundled sample dataset
+  (`src/data/demoReadings.js`, a genuine 5-hour slice of local dummy data with
+  its stats computed by the same `gr_compute_reading_stats()` the backend
+  uses). Deliberately not a static screenshot: it can't go stale if the
+  dashboard's own styling changes, and it matches light/dark theme
+  automatically. Labelled "Sample data" so it's never mistaken for a live feed.
+- **Medical disclaimer**: a one-line reminder ("observational data only, not a
+  certified medical device") sits under the demo panel - the full disclaimer
+  and licence are on the **About** page, but that's behind sign-in, so the
+  short form needed to exist somewhere a visitor can actually see it.
+- **Layout**: two columns on screens ≥900px (marketing left, sign-in form
+  right), stacking to a single column below that - plain CSS Grid/Flexbox via
+  existing design tokens, no new breakpoints beyond that one.
 
 ## MCP endpoint
 
@@ -349,7 +375,9 @@ public/
 src/
 ├── api/client.js                Axios instance, attaches the JWT, clears it on 401
 ├── context/AuthContext.jsx      Login state (incl. role claim), backed by localStorage
-├── components/                  Shared UI: layout, table, chart, eye-toggle, route guards (protected + admin)
+├── data/demoReadings.js         Bundled sample readings + stats for the login page's demo panel
+├── components/                  Shared UI: layout, table, chart, stats, eye-toggle, route guards
+│                                  (protected + admin), ProductPreview (login page's live demo)
 └── pages/                        Login, Register, VerifyEmail, ForgotPassword, ResetPassword, Dashboard,
                                    Devices, Account, About, AdminUsers
 ```
