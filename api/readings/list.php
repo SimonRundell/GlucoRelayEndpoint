@@ -1,15 +1,17 @@
 <?php
 /**
- * Chart/table data source for the dashboard. Two modes, chosen by which query
+ * Chart/table data source for the dashboard. Three modes, chosen by which query
  * params are present:
  *  - `hours`: time-window mode for GlucoseChart. Longer windows are downsampled
  *    into averaged time buckets rather than sent as raw points - a 3-month
  *    window of 5-minute readings would be ~26,000 points, too much to transfer
  *    and unreadable as a trend line. Bucket size scales with the window so the
  *    chart stays to a few hundred points regardless of range.
- *  - `limit` (default, unchanged): count-based raw listing for ReadingsTable,
- *    which wants individual real readings (with trend/device) rather than an
- *    averaged series.
+ *  - `day` (YYYY-MM-DD, UTC): one calendar day of raw readings, for
+ *    ReadingsTable's day-at-a-time paging - the table would otherwise grow
+ *    unbounded as readings accumulate over weeks/months.
+ *  - `limit` (default, unchanged): count-based raw listing, kept for backward
+ *    compatibility - nothing in this app calls it any more.
  */
 require_once __DIR__ . '/../cors.php';
 require_once __DIR__ . '/../db.php';
@@ -80,6 +82,32 @@ if (isset($_GET['hours'])) {
     };
 
     echo json_encode(['readings' => $bucketSeconds > 0 ? gr_bucket_readings($rows, $bucketSeconds) : $rows]);
+    exit();
+}
+
+if (isset($_GET['day'])) {
+    $day = DateTime::createFromFormat('!Y-m-d', $_GET['day'], new DateTimeZone('UTC'));
+    if (!$day) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Invalid day, expected YYYY-MM-DD']);
+        exit();
+    }
+    $start = $day->format('Y-m-d H:i:s');
+    $end = (clone $day)->modify('+1 day')->format('Y-m-d H:i:s');
+
+    $stmt = gr_db()->prepare(
+        'SELECT r.id, r.captured_at, r.value, r.unit, r.trend, r.source, d.label AS device_label
+         FROM gr_readings r
+         JOIN gr_devices d ON d.id = r.device_id
+         WHERE d.user_id = :user_id AND r.captured_at >= :start AND r.captured_at < :end
+         ORDER BY r.captured_at ASC',
+    );
+    $stmt->bindValue(':user_id', $claims['sub'], PDO::PARAM_INT);
+    $stmt->bindValue(':start', $start);
+    $stmt->bindValue(':end', $end);
+    $stmt->execute();
+
+    echo json_encode(['readings' => $stmt->fetchAll()]);
     exit();
 }
 

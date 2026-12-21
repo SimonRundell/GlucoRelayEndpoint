@@ -1,15 +1,17 @@
 <?php
 /**
- * One-off CLI script: generates ~24h of synthetic glucose readings for the
- * local dev device, so local testing/dashboard work never has to touch the
- * live DreamHost database. Safe to re-run - it deletes its own previous
- * output first (client_reading_id LIKE 'dummy-%') before generating fresh data.
+ * One-off CLI script: generates several days of synthetic glucose readings for
+ * the local dev device, so local testing/dashboard work never has to touch the
+ * live DreamHost database. Wipes *all* existing rows in gr_readings first (not
+ * just its own previous output) - this is local test data only, never point it
+ * at a real database.
  * Run with: php db/seed-dummy-readings.php
  */
 require_once __DIR__ . '/../api/db.php';
 require_once __DIR__ . '/../api/trend.php';
 
-const HOURS = 24;
+const DAYS = 8;
+const HOURS = DAYS * 24;
 const INTERVAL_MINUTES = 5;
 const SKIP_PROBABILITY = 0.05; // occasional missed notification, like real life
 
@@ -22,7 +24,7 @@ if (!$device) {
 }
 $deviceId = $device['id'];
 
-$db->exec("DELETE FROM gr_readings WHERE client_reading_id LIKE 'dummy-%'");
+$db->exec("DELETE FROM gr_readings");
 
 $steps = (HOURS * 60) / INTERVAL_MINUTES;
 $start = new DateTime('now', new DateTimeZone('UTC'));

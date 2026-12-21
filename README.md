@@ -52,6 +52,8 @@ token issued before a demotion can't keep using admin endpoints until it expires
 - [x] A 4-step time-range slider (24h/7d/1 month/3 months, 7 days default) driving
       both the stats tiles and the chart, with longer ranges downsampled into
       averaged time buckets server-side - see "Dashboard time ranges" below
+- [x] The readings table pages one calendar day (UTC) at a time instead of
+      showing a fixed recent-N list - see "Readings table paging" below
 - [x] Shared branding with the GlucoRelay Android app: the dashboard favicon and
       header logo reuse its launcher icon (`public/favicon.svg`)
 - [x] Trend classification (`api/trend.php`): since GlucoRelay/CamAPS FX has no
@@ -231,9 +233,25 @@ Bucketing follows the same unit-consistency rule as `gr_compute_reading_stats()`
 it uses whichever unit the most recent reading is in and drops any row in a
 different unit, rather than averaging mmol/L together with mg/dL.
 
-The readings table is unaffected by the slider - it always shows the most
-recent 200 individual raw readings (with trend and device), since it's an
-audit/detail log, not a lookback-window view.
+The readings table is unaffected by the slider - it's an audit/detail log, not
+a lookback-window view (see "Readings table paging" below for how it scopes
+itself instead).
+
+## Readings table paging
+
+The readings table pages one calendar day (UTC) at a time via `DayPager.jsx`,
+rather than showing a fixed recent-N list - a flat list would grow unbounded
+as readings accumulate over weeks/months. Prev/Next step one day at a time;
+Next is disabled once you're back on today, since there's nothing to page
+forward into.
+
+`api/readings/list.php` gained a third mode for this: `?day=YYYY-MM-DD`
+returns every raw reading between that UTC day's midnight and the next,
+unmodified and untouched by the bucketing above - it's always the real
+individual readings, trend and device included, same as the table always
+showed. The label shows "Today"/"Yesterday" for the two most recent days and
+a short date (e.g. "Sat 20 Dec") further back; a day with no data just shows
+the existing "No readings yet" empty state.
 
 ## MCP endpoint
 
@@ -406,8 +424,9 @@ src/
 ├── api/client.js                Axios instance, attaches the JWT, clears it on 401
 ├── context/AuthContext.jsx      Login state (incl. role claim), backed by localStorage
 ├── data/demoReadings.js         Bundled sample readings + stats for the login page's demo panel
-├── components/                  Shared UI: layout, table, chart, stats, eye-toggle, route guards
-│                                  (protected + admin), ProductPreview (login page's live demo)
+├── components/                  Shared UI: layout, table, chart, stats, time-range slider, day
+│                                  pager, eye-toggle, route guards (protected + admin),
+│                                  ProductPreview (login page's live demo)
 └── pages/                        Login, Register, VerifyEmail, ForgotPassword, ResetPassword, Dashboard,
                                    Devices, Account, About, AdminUsers
 ```

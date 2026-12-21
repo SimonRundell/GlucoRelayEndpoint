@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import apiClient from '../api/client'
+import DayPager, { shiftDay, todayUtc } from '../components/DayPager'
 import ReadingsTable from '../components/ReadingsTable'
 import StatsSummary from '../components/StatsSummary'
 import TimeRangeSlider, { RANGES } from '../components/TimeRangeSlider'
@@ -15,6 +16,8 @@ export default function DashboardPage() {
   const [rangeIndex, setRangeIndex] = useState(DEFAULT_RANGE_INDEX)
   const range = RANGES[rangeIndex]
 
+  const [selectedDay, setSelectedDay] = useState(todayUtc())
+
   const [tableReadings, setTableReadings] = useState([])
   const [isTableLoading, setIsTableLoading] = useState(true)
   const [tableError, setTableError] = useState('')
@@ -26,12 +29,14 @@ export default function DashboardPage() {
   const [stats, setStats] = useState(null)
   const [statsError, setStatsError] = useState('')
 
-  // The readings table always shows the most recent individual raw readings -
-  // it's an audit/detail log, not time-range-selectable like the chart/stats.
+  // The readings table pages one calendar day (UTC) at a time, rather than a
+  // fixed recent-N list - otherwise it grows unbounded as readings accumulate
+  // over weeks/months.
   useEffect(() => {
     let cancelled = false
+    setIsTableLoading(true)
     apiClient
-      .get('/readings/list.php', { params: { limit: 200 } })
+      .get('/readings/list.php', { params: { day: selectedDay } })
       .then((response) => {
         if (!cancelled) setTableReadings(response.data.readings)
       })
@@ -44,7 +49,7 @@ export default function DashboardPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [selectedDay])
 
   // Chart and stats share the slider's selected lookback window.
   useEffect(() => {
@@ -105,9 +110,22 @@ export default function DashboardPage() {
         )}
       </div>
       <div className="card">
-        <h2 className="card-title">Readings</h2>
-        {!isTableLoading && !tableError && <ReadingsTable readings={tableReadings} />}
-        {tableError && <p className="error-text">{tableError}</p>}
+        <div className="card-title-row">
+          <h2 className="card-title">Readings</h2>
+          <DayPager
+            day={selectedDay}
+            onPrev={() => setSelectedDay((day) => shiftDay(day, -1))}
+            onNext={() => setSelectedDay((day) => shiftDay(day, 1))}
+            disableNext={selectedDay >= todayUtc()}
+          />
+        </div>
+        {isTableLoading ? (
+          <p className="muted-text">Loading…</p>
+        ) : tableError ? (
+          <p className="error-text">{tableError}</p>
+        ) : (
+          <ReadingsTable readings={tableReadings} />
+        )}
       </div>
     </>
   )

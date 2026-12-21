@@ -583,3 +583,24 @@ input {
   color: var(--colour-primary);
   font-weight: 700;
 }
+
+.day-pager {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.day-pager__button {
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0;
+  font-size: var(--text-lg);
+  line-height: 1;
+}
+
+.day-pager__label {
+  min-width: 7em;
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--colour-text-muted);
+}
