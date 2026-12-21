@@ -2,36 +2,69 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import apiClient from '../api/client'
 import ReadingsTable from '../components/ReadingsTable'
 import StatsSummary from '../components/StatsSummary'
+import TimeRangeSlider, { RANGES } from '../components/TimeRangeSlider'
 
 // recharts is a fairly heavy dependency - split it into its own chunk rather
 // than loading it eagerly for every page (login, devices) that doesn't need it.
 const GlucoseChart = lazy(() => import('../components/GlucoseChart'))
 
+const DEFAULT_RANGE_INDEX = 1 // 7 days
+
 /** Stats + trend chart + table of the signed-in user's glucose readings across all their devices. */
 export default function DashboardPage() {
-  const [readings, setReadings] = useState([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [rangeIndex, setRangeIndex] = useState(DEFAULT_RANGE_INDEX)
+  const range = RANGES[rangeIndex]
+
+  const [tableReadings, setTableReadings] = useState([])
+  const [isTableLoading, setIsTableLoading] = useState(true)
+  const [tableError, setTableError] = useState('')
+
+  const [chartReadings, setChartReadings] = useState([])
+  const [isChartLoading, setIsChartLoading] = useState(true)
+  const [chartError, setChartError] = useState('')
 
   const [stats, setStats] = useState(null)
   const [statsError, setStatsError] = useState('')
 
+  // The readings table always shows the most recent individual raw readings -
+  // it's an audit/detail log, not time-range-selectable like the chart/stats.
   useEffect(() => {
     let cancelled = false
     apiClient
-      .get('/readings/list.php', { params: { limit: 288 } }) // ~24h at a 5-min cadence
+      .get('/readings/list.php', { params: { limit: 200 } })
       .then((response) => {
-        if (!cancelled) setReadings(response.data.readings)
+        if (!cancelled) setTableReadings(response.data.readings)
       })
       .catch(() => {
-        if (!cancelled) setError('Could not load readings.')
+        if (!cancelled) setTableError('Could not load readings.')
       })
       .finally(() => {
-        if (!cancelled) setIsLoading(false)
+        if (!cancelled) setIsTableLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Chart and stats share the slider's selected lookback window.
+  useEffect(() => {
+    let cancelled = false
+    setIsChartLoading(true)
+
+    apiClient
+      .get('/readings/list.php', { params: { hours: range.hours } })
+      .then((response) => {
+        if (!cancelled) setChartReadings(response.data.readings)
+      })
+      .catch(() => {
+        if (!cancelled) setChartError('Could not load the chart.')
+      })
+      .finally(() => {
+        if (!cancelled) setIsChartLoading(false)
       })
 
     apiClient
-      .get('/readings/stats.php', { params: { hours: 24 } })
+      .get('/readings/stats.php', { params: { hours: range.hours } })
       .then((response) => {
         if (!cancelled) setStats(response.data)
       })
@@ -42,12 +75,15 @@ export default function DashboardPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [range.hours])
 
   return (
     <>
       <div className="card">
-        <h2 className="card-title">Last 24 hours</h2>
+        <div className="card-title-row">
+          <h2 className="card-title">{range.title}</h2>
+          <TimeRangeSlider selectedIndex={rangeIndex} onChange={setRangeIndex} />
+        </div>
         {statsError ? (
           <p className="error-text">{statsError}</p>
         ) : stats ? (
@@ -57,20 +93,21 @@ export default function DashboardPage() {
         )}
       </div>
       <div className="card">
-        <h2 className="card-title">Recent glucose</h2>
-        {isLoading ? (
+        <h2 className="card-title">Glucose trend</h2>
+        {isChartLoading ? (
           <p className="muted-text">Loading…</p>
-        ) : error ? (
-          <p className="error-text">{error}</p>
+        ) : chartError ? (
+          <p className="error-text">{chartError}</p>
         ) : (
           <Suspense fallback={<p className="muted-text">Loading chart…</p>}>
-            <GlucoseChart readings={readings} />
+            <GlucoseChart readings={chartReadings} />
           </Suspense>
         )}
       </div>
       <div className="card">
         <h2 className="card-title">Readings</h2>
-        {!isLoading && !error && <ReadingsTable readings={readings} />}
+        {!isTableLoading && !tableError && <ReadingsTable readings={tableReadings} />}
+        {tableError && <p className="error-text">{tableError}</p>}
       </div>
     </>
   )

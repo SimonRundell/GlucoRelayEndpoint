@@ -11,7 +11,8 @@ require_once __DIR__ . '/../stats.php';
 
 $claims = gr_require_jwt();
 
-$hours = max(1, min((float) ($_GET['hours'] ?? 24), 24 * 30));
+// Cap covers the dashboard's longest preset (3 months, ~93 days) with headroom.
+$hours = max(1, min((float) ($_GET['hours'] ?? 24), 24 * 95));
 $rangeLow = (float) ($_GET['range_low'] ?? 4.0);
 $rangeHigh = (float) ($_GET['range_high'] ?? 10.0);
 $since = (new DateTime('now', new DateTimeZone('UTC')))->modify('-' . $hours . ' hours');

@@ -49,6 +49,9 @@ token issued before a demotion can't keep using admin endpoints until it expires
       password (current-password verification required) — see "Accounts" below
 - [x] Dashboard: trend chart (Recharts, 4–10 mmol/L reference band) + a plain
       readings table as the always-available non-chart view
+- [x] A 4-step time-range slider (24h/7d/1 month/3 months, 7 days default) driving
+      both the stats tiles and the chart, with longer ranges downsampled into
+      averaged time buckets server-side - see "Dashboard time ranges" below
 - [x] Shared branding with the GlucoRelay Android app: the dashboard favicon and
       header logo reuse its launcher icon (`public/favicon.svg`)
 - [x] Trend classification (`api/trend.php`): since GlucoRelay/CamAPS FX has no
@@ -204,6 +207,33 @@ a signed-out visitor sees what GlucoRelay does, not just a bare form.
 - **Layout**: two columns on screens ≥900px (marketing left, sign-in form
   right), stacking to a single column below that - plain CSS Grid/Flexbox via
   existing design tokens, no new breakpoints beyond that one.
+
+## Dashboard time ranges
+
+The stats tiles and trend chart share a 4-step slider (`TimeRangeSlider.jsx`): 24
+hours, 7 days (the default), 1 month, 3 months. Both
+`api/readings/stats.php` and `api/readings/list.php` take the same `hours`
+parameter, so the two stay in sync off one piece of state.
+
+`api/readings/list.php` downsamples longer ranges into averaged time buckets
+rather than sending every raw reading - a 3-month window at a 5-minute cadence
+is ~26,000 points, too much to transfer and unreadable as a trend line. Bucket
+size scales with the requested range:
+
+| Range | Bucket size |
+|---|---|
+| 24 hours | none (raw readings) |
+| 7 days | 15 minutes |
+| 1 month | 2 hours |
+| 3 months | 6 hours |
+
+Bucketing follows the same unit-consistency rule as `gr_compute_reading_stats()`:
+it uses whichever unit the most recent reading is in and drops any row in a
+different unit, rather than averaging mmol/L together with mg/dL.
+
+The readings table is unaffected by the slider - it always shows the most
+recent 200 individual raw readings (with trend and device), since it's an
+audit/detail log, not a lookback-window view.
 
 ## MCP endpoint
 
