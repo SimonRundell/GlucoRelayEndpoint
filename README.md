@@ -444,6 +444,11 @@ src/
 - Password changes require the current password (verified server-side) before
   a new one is accepted, and profile/password endpoints are both JWT-protected
   and scoped to the authenticated user's own row only.
+- Device API keys are 5 characters so they can be typed on a watch (capitals
+  and digits without 0/O/1/I/L, either case accepted; about 29 million
+  combinations). There is no rate limiting, so a key could be found by
+  automated guessing, allowing its readings to be read or added to. This is an
+  accepted trade-off. Keys issued before this change are longer and still work.
 - The API key is stored in plaintext in the database (not hashed) and is
   viewable again from the Devices page at any time. That's a reasonable
   trade-off for a personal-scale app with a small number of trusted devices; if

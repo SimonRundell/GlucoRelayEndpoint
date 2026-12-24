@@ -20,12 +20,31 @@ if ($label === '') {
     exit();
 }
 
-$apiKey = bin2hex(random_bytes(24));
+// Short enough to type on a watch: capitals and digits without the look-alikes
+// 0/O and 1/I/L. The column's _ci collation means either case is accepted.
+$alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 $stmt = gr_db()->prepare(
     'INSERT INTO gr_devices (user_id, label, api_key) VALUES (:user_id, :label, :api_key)',
 );
-$stmt->execute(['user_id' => $claims['sub'], 'label' => $label, 'api_key' => $apiKey]);
+
+// With keys this short a clash with an existing one is possible, so try again.
+for ($attempt = 1; ; $attempt++) {
+    $apiKey = '';
+    for ($i = 0; $i < 5; $i++) {
+        $apiKey .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+    }
+
+    try {
+        $stmt->execute(['user_id' => $claims['sub'], 'label' => $label, 'api_key' => $apiKey]);
+        break;
+    } catch (PDOException $e) {
+        // 1062 = duplicate entry. Anything else is a real failure.
+        if (($e->errorInfo[1] ?? null) !== 1062 || $attempt >= 5) {
+            throw $e;
+        }
+    }
+}
 $deviceId = gr_db()->lastInsertId();
 
 $stmt = gr_db()->prepare(
