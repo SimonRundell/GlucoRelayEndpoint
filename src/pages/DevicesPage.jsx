@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import apiClient from '../api/client'
+import ConfirmModal from '../components/ConfirmModal'
 
 /**
  * Manage GlucoRelay devices: create one to get an API key for the Android app's
@@ -12,6 +13,7 @@ export default function DevicesPage() {
   const [error, setError] = useState('')
   const [isCreating, setIsCreating] = useState(false)
   const [deletingIds, setDeletingIds] = useState(() => new Set())
+  const [pendingDelete, setPendingDelete] = useState(null) // device awaiting confirmation
 
   // Only the first load shows the "Loading…" state; a refetch after create/delete
   // just swaps the data in once it arrives, keeping the existing list on screen.
@@ -46,10 +48,8 @@ export default function DevicesPage() {
 
   /** @param {number} id */
   async function handleDelete(id) {
+    setPendingDelete(null)
     if (deletingIds.has(id)) return // re-entry guard: ignore a second click mid-request
-    if (!confirm('Delete this device? Its readings will be deleted too - this cannot be undone.')) {
-      return
-    }
     setDeletingIds((prev) => new Set(prev).add(id))
     try {
       await apiClient.post('/devices/delete.php', { id })
@@ -116,7 +116,7 @@ export default function DevicesPage() {
                   type="button"
                   className="btn btn--danger"
                   disabled={deletingIds.has(device.id)}
-                  onClick={() => handleDelete(device.id)}
+                  onClick={() => setPendingDelete(device)}
                 >
                   {deletingIds.has(device.id) ? 'Deleting…' : 'Delete'}
                 </button>
@@ -125,6 +125,17 @@ export default function DevicesPage() {
           </div>
         )}
       </div>
+
+      {pendingDelete && (
+        <ConfirmModal
+          title="Delete device?"
+          confirmLabel="Delete device"
+          onConfirm={() => handleDelete(pendingDelete.id)}
+          onCancel={() => setPendingDelete(null)}
+        >
+          Delete <strong>{pendingDelete.label}</strong>? Its readings will be deleted too. This cannot be undone.
+        </ConfirmModal>
+      )}
     </>
   )
 }

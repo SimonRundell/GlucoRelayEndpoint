@@ -584,6 +584,28 @@ input {
   font-weight: 700;
 }
 
+.modal {
+  width: min(26rem, calc(100% - var(--space-8)));
+  padding: var(--space-6);
+  border: 1px solid var(--colour-border);
+  border-radius: var(--radius-lg);
+  background: var(--colour-surface);
+  color: var(--colour-text);
+  box-shadow: var(--shadow-md);
+  overflow-wrap: anywhere;
+}
+
+.modal::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+.modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
 .day-pager {
   display: flex;
   align-items: center;
